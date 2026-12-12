@@ -118,10 +118,16 @@ const pagingQuery = objectSchema({
 });
 
 const bookmarkFilters = {
-  tag: stringSchema("Filter by tag name"),
+  tag: stringSchema(
+    "Filter by tag name. Repeat the parameter (tag=a&tag=b) to filter by several tags; see tag_match. Names match case-insensitively. At most 25 distinct tags."
+  ),
+  tag_match: stringSchema(
+    "How repeated tag filters combine: all (default) requires every tag, any requires at least one",
+    { enum: ["all", "any"] }
+  ),
   domain: stringSchema("Filter by exact domain"),
-  category_id: stringSchema("Filter by exact category ID; takes precedence over category"),
-  category: stringSchema("Filter by category name"),
+  category_id: stringSchema("Filter by category ID, including its subcategories; takes precedence over category"),
+  category: stringSchema("Filter by category name, including its subcategories"),
   date_from: stringSchema("Inclusive ISO date or date-time lower bound"),
   date_to: stringSchema("Inclusive ISO date or date-time upper bound"),
   read_later: stringSchema("Filter by read-later state; accepts boolean strings or numeric flags", {
@@ -631,22 +637,38 @@ const schemas = {
     {
       id: stringSchema("Tag ID"),
       name: stringSchema("Tag name"),
+      description: nullable(stringSchema("Optional tag description", { maxLength: 500 })),
       created_at: stringSchema("Creation timestamp", { format: "date-time" }),
     },
-    ["id", "name", "created_at"],
+    ["id", "name", "description", "created_at"],
     "Tag row returned by create and attach endpoints"
   ),
   TagWithCount: objectSchema(
     {
       id: stringSchema("Tag ID"),
       name: stringSchema("Tag name"),
+      description: nullable(stringSchema("Optional tag description", { maxLength: 500 })),
       created_at: stringSchema("Creation timestamp", { format: "date-time" }),
       bookmark_count: integerSchema("Active bookmark count", { minimum: 0 }),
     },
-    ["id", "name", "created_at", "bookmark_count"],
+    ["id", "name", "description", "created_at", "bookmark_count"],
     "Tag row with active bookmark count returned by tag listings"
   ),
-  TagRequest: objectSchema({ name: stringSchema("Tag name, normalized to lowercase", { maxLength: 50 }) }, ["name"]),
+  TagRequest: objectSchema(
+    {
+      name: stringSchema("Tag name, normalized to lowercase", { maxLength: 50 }),
+      description: nullable(stringSchema("Optional tag description; blank or null stores no description", { maxLength: 500 })),
+    },
+    ["name"]
+  ),
+  TagUpdateRequest: objectSchema(
+    {
+      name: stringSchema("New tag name, normalized to lowercase", { maxLength: 50 }),
+      description: nullable(stringSchema("Tag description; blank or null clears it, omitted leaves it unchanged", { maxLength: 500 })),
+    },
+    [],
+    "At least one of name or description is required"
+  ),
   TagListResponse: envelope(arrayOf(ref("TagWithCount"), "Tags")),
   TagResponse: envelope(ref("TagRecord")),
   Domain: objectSchema(
@@ -1034,7 +1056,7 @@ const schemas = {
     {
       enabled: booleanSchema("Whether this runtime feature is usable"),
       provider: stringSchema("Resolved provider", {
-        enum: ["openai", "ollama", "anthropic", "openrouter", "openai_compatible", "deepseek", "cheaperinference", "none"],
+        enum: ["openai", "ollama", "anthropic", "openrouter", "openai_compatible", "deepseek", "cheaperinference", "litellm", "none"],
       }),
       model: nullable(stringSchema("Resolved model")),
       base_url: nullable(stringSchema("Resolved base URL", { format: "uri" })),
@@ -1081,7 +1103,7 @@ const schemas = {
       ai: objectSchema(
         {
           provider: stringSchema("LLM provider", {
-            enum: ["openai", "ollama", "anthropic", "openrouter", "openai_compatible", "deepseek", "cheaperinference", "none"],
+            enum: ["openai", "ollama", "anthropic", "openrouter", "openai_compatible", "deepseek", "cheaperinference", "litellm", "none"],
           }),
           openai: objectSchema(
             {
@@ -1137,6 +1159,14 @@ const schemas = {
             },
             ["api_key", "base_url", "model"]
           ),
+          litellm: objectSchema(
+            {
+              api_key: stringSchema("Redacted LiteLLM proxy virtual key. Empty string means unset"),
+              base_url: stringSchema("LiteLLM proxy base URL", { format: "uri" }),
+              model: stringSchema("LiteLLM proxy model name"),
+            },
+            ["api_key", "base_url", "model"]
+          ),
           embeddings: objectSchema(
             {
               provider: stringSchema("Embedding provider", { enum: ["openai", "ollama", "openai_compatible"] }),
@@ -1162,6 +1192,7 @@ const schemas = {
           "openai_compatible",
           "deepseek",
           "cheaperinference",
+          "litellm",
           "embeddings",
         ]
       ),
@@ -1209,7 +1240,7 @@ const schemas = {
   SettingsPatch: objectSchema({
     ai: objectSchema({
       provider: stringSchema("LLM provider", {
-        enum: ["openai", "ollama", "anthropic", "openrouter", "openai_compatible", "deepseek", "cheaperinference", "none"],
+        enum: ["openai", "ollama", "anthropic", "openrouter", "openai_compatible", "deepseek", "cheaperinference", "litellm", "none"],
       }),
       openai: objectSchema({
         api_key: stringSchema("OpenAI API key, empty string clears it"),
@@ -1243,6 +1274,11 @@ const schemas = {
         api_key: stringSchema("Cheaper Inference API key, empty string clears it"),
         base_url: stringSchema("Cheaper Inference OpenAI-compatible base URL", { format: "uri" }),
         model: stringSchema("Cheaper Inference chat model"),
+      }),
+      litellm: objectSchema({
+        api_key: stringSchema("LiteLLM proxy virtual key, empty string clears it"),
+        base_url: stringSchema("LiteLLM proxy base URL", { format: "uri" }),
+        model: stringSchema("LiteLLM proxy model name"),
       }),
       embeddings: objectSchema({
         provider: stringSchema("Embedding provider", { enum: ["openai", "ollama", "openai_compatible"] }),
@@ -1302,7 +1338,7 @@ const schemas = {
   ),
   AiModelCatalog: objectSchema(
     {
-      provider: stringSchema("Provider the catalog was fetched from", { enum: ["openrouter"] }),
+      provider: stringSchema("Provider the catalog was fetched from", { enum: ["openrouter", "litellm"] }),
       free: booleanSchema("Whether only free models were requested"),
       fetched_at: stringSchema("Catalog fetch timestamp", { format: "date-time" }),
       models: arrayOf(ref("AiModel"), "Available models"),
@@ -1799,6 +1835,18 @@ const schemas = {
   ),
   IntegrationTokenCreateResponse: envelope(ref("IntegrationTokenCreateResult"), "Integration token creation response"),
   IntegrationTokenListResponse: envelope(arrayOf(ref("IntegrationTokenRecord"), "Integration token records")),
+  AppleShortcutRequest: objectSchema(
+    {
+      server_url: stringSchema("Origin of the Grimoire server as reachable from the device that runs the shortcut", {
+        format: "uri",
+        maxLength: 2000,
+      }),
+      name: stringSchema("Name for the integration token created for this shortcut", { maxLength: 120 }),
+      category: stringSchema("Optional root category name new bookmarks are filed under", { maxLength: 100 }),
+    },
+    ["server_url"],
+    "Request to generate a Share Sheet shortcut for Apple Shortcuts"
+  ),
   McpErrorResponse: objectSchema({ error: stringSchema("MCP failure message") }, ["error"]),
   DemoLoadResult: envelope(
     objectSchema(
@@ -1944,6 +1992,7 @@ const exampleCategoryNode = {
 const exampleTag = {
   id: "tag_rag",
   name: "rag",
+  description: "Retrieval-augmented generation notes",
   created_at: exampleTimestamp,
 } as const;
 
@@ -2102,7 +2151,7 @@ export const apiContract = {
           archived: stringSchema("When true, return archived bookmarks", { enum: ["true", "false"] }),
         }),
       },
-      responses: { "200": jsonResponse("Bookmark page", ref("BookmarkListResponse")) },
+      responses: { "200": jsonResponse("Bookmark page", ref("BookmarkListResponse")), "422": problemResponse("Invalid filter or sort parameter") },
       examples: [
         {
           title: "List filtered bookmarks",
@@ -2520,18 +2569,18 @@ export const apiContract = {
       method: "PUT",
       path: "/tags/:id",
       tag: "Tags",
-      summary: "Rename a tag without changing bookmark associations.",
-      description: "Duplicate target tag names are rejected with 409 rather than merged implicitly.",
+      summary: "Rename a tag and/or edit its description without changing bookmark associations.",
+      description: "Send name, description, or both. Duplicate target tag names are rejected with 409 rather than merged implicitly.",
       request: {
         pathParams: idParam(),
-        body: { contentType: "application/json", schema: ref("TagRequest") },
+        body: { contentType: "application/json", schema: ref("TagUpdateRequest") },
       },
       responses: {
-        "200": jsonResponse("Renamed tag", ref("TagResponse")),
+        "200": jsonResponse("Updated tag", ref("TagResponse")),
         "400": problemResponse("Malformed JSON"),
         "404": problemResponse("Tag not found"),
         "409": problemResponse("Duplicate tag name"),
-        "422": problemResponse("Invalid tag name"),
+        "422": problemResponse("Invalid tag name or description"),
       },
     },
     {
@@ -2970,12 +3019,12 @@ export const apiContract = {
       method: "GET",
       path: "/settings/ai-models",
       tag: "Settings",
-      summary: "List models available from an AI provider catalog (currently OpenRouter).",
+      summary: "List models available from an AI provider catalog (OpenRouter or a LiteLLM proxy).",
       description:
-        "The OpenRouter catalog endpoint is public and needs no API key. Pass free=true to list only models with zero prompt and completion pricing. The endpoint triggers outbound requests on behalf of the browser, so it requires the X-LittleImp-Frontend header that the app always sends; foreign web pages cannot set custom headers and are therefore blocked.",
+        "The OpenRouter catalog endpoint is public and needs no API key. Pass free=true to list only models with zero prompt and completion pricing. For provider=litellm the configured LiteLLM proxy is asked for its chat models (/model/info, falling back to /v1/models) with the saved virtual key, and free is ignored. The endpoint triggers outbound requests on behalf of the browser, so it requires the X-LittleImp-Frontend header that the app always sends; foreign web pages cannot set custom headers and are therefore blocked.",
       request: {
         query: objectSchema({
-          provider: stringSchema("Provider to list models for", { enum: ["openrouter"] }),
+          provider: stringSchema("Provider to list models for", { enum: ["openrouter", "litellm"] }),
           free: stringSchema("When true, only free models are returned", { enum: ["true", "false"] }),
         }),
       },
@@ -3356,6 +3405,7 @@ export const apiContract = {
         "409": problemResponse("URL already exists in trash or archive"),
         "413": legacyErrorResponse("Request body exceeds local JSON limit"),
         "422": problemResponse("Invalid capture request"),
+        "500": problemResponse("Capture could not be persisted"),
       },
       examples: [
         {
@@ -3476,6 +3526,33 @@ export const apiContract = {
               },
             },
           },
+        },
+      ],
+    },
+    {
+      method: "POST",
+      path: "/integrations/apple-shortcut",
+      tag: "Integrations",
+      summary: "Generate a Share Sheet shortcut that saves pages to Grimoire.",
+      description:
+        "Creates a new managed integration token and embeds it in a `SendToGrimoire.shortcut` file that posts shared URLs to `POST /capture` on the given server. On macOS hosts the file is signed with `shortcuts sign --mode anyone`, which contacts Apple's signing service; elsewhere an unsigned file is returned and `X-Grimoire-Shortcut-Signed` is `false`. iOS and macOS only import signed shortcuts, so an unsigned file must be signed on a Mac first. The token is embedded in the file and never returned separately; revoke it from the integration token list.",
+      request: { body: { contentType: "application/json", schema: ref("AppleShortcutRequest") } },
+      responses: {
+        "200": {
+          description:
+            "Shortcut file attachment. The X-Grimoire-Shortcut-Signed header reports whether the file is signed.",
+          contentType: "application/octet-stream",
+        },
+        "400": problemResponse("Malformed JSON"),
+        "415": problemResponse("Request body is not application/json"),
+        "422": problemResponse("Invalid server URL, token name, or category"),
+        "503": problemResponse("Signing was attempted on this host but Apple's signing service was unreachable; no token is kept"),
+      },
+      examples: [
+        {
+          title: "Generate a shortcut for a Tailscale URL",
+          request:
+            'curl -X POST http://127.0.0.1:3210/integrations/apple-shortcut \\\n  -H "Content-Type: application/json" \\\n  -d \'{"server_url":"https://grimoire.example.ts.net","category":"Safari inbox"}\' \\\n  -o SendToGrimoire.shortcut',
         },
       ],
     },

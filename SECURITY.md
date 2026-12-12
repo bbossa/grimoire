@@ -4,6 +4,8 @@
 
 | Version | Supported |
 | --- | --- |
+| `1.4.0` | Yes |
+| `1.3.1` | Yes |
 | `1.3.0` | Yes |
 | `1.2.0` | Yes |
 | `1.1.0` | Yes |
@@ -32,7 +34,7 @@ Please include:
 
 ## Security Boundary Summary
 
-Grimoire is local-first, single-user, and loopback-first for `1.3.0`.
+Grimoire is local-first, single-user, and loopback-first for `1.4.0`.
 
 - Native daemon default: `127.0.0.1:3210`.
 - Docker host port default: `127.0.0.1:3210:3210`.
@@ -61,6 +63,9 @@ explicit authentication, origin, secrets, and network-exposure controls.
 
 - Localhost-only native binding.
 - Loopback-only Docker port publishing.
+- Requests with an untrusted `Host` header are rejected (DNS rebinding
+  protection): only `localhost`, IP addresses, and hostnames from
+  `CORS_ORIGINS` or `ALLOWED_HOSTS` are accepted.
 - Unsafe browser requests are accepted only from default loopback origins or
   exact origins explicitly configured with `CORS_ORIGINS`.
 - Explicit non-loopback origins are intended only for authenticated reverse
@@ -99,6 +104,11 @@ other sites cannot frame the UI.
 - Safe backup names and daemon-local encrypted package path checks.
 - In-process guards that prevent concurrent destructive or expensive backup
   work.
+- Request-body caps enforced while reading the stream, so chunked bodies
+  (no `Content-Length`) and bodies larger than their declared
+  `Content-Length` are rejected with `413` just like oversized declared
+  bodies. Mutating routes cap at 64 KiB by default, `/capture` at 256 KiB,
+  `/settings` at 512 KiB, and `/import` at 10 MiB.
 
 ### Data Protection
 
@@ -130,6 +140,15 @@ other sites cannot frame the UI.
 
 Public one-command, published-artifact, and Homebrew validation must not be
 claimed while unauthenticated release URLs return `404`.
+
+## Dependency Audit Exceptions
+
+`npm run audit:production` runs the production dependency audits (root npm
+tree, root `bun.lock` tree, and the daemon) and fails on any advisory that is
+not listed in [`docs/security-audit-exceptions.json`](docs/security-audit-exceptions.json).
+Each exception must name an owner, an applicability note, and a review date;
+expired review dates fail the check. The same gate runs in CI (Quality Gates,
+`dependency-audit` job).
 
 ## Known Limitations
 

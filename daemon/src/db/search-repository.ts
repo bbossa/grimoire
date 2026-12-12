@@ -5,20 +5,21 @@ import { EmbeddingRepository } from "./embedding-repository.js";
 import { getEmbedding, EmbeddingConfig } from "../ai/embeddings.js";
 import {
   appendBookmarkParityFilterConditions,
+  appendCategoryFilterCondition,
+  appendTagFilterCondition,
   buildBookmarkOrderBy,
   compareBookmarksBySort,
   normalizeDateUpperBound,
 } from "./bookmark-filters.js";
-import type { BookmarkParityFilters, BookmarkSortOptions } from "./bookmark-filters.js";
+import type { BookmarkParityFilters, BookmarkSortOptions, BookmarkTagFilters } from "./bookmark-filters.js";
 
 // ─── Query option types ───────────────────────────────────────────────────────
 
 export type SearchMode = "keyword" | "semantic" | "hybrid";
 
-export interface SearchOptions extends BookmarkParityFilters, BookmarkSortOptions {
+export interface SearchOptions extends BookmarkParityFilters, BookmarkSortOptions, BookmarkTagFilters {
   q?: string;
   mode?: SearchMode;
-  tag?: string;
   domain?: string;
   category_id?: string;
   category?: string;
@@ -106,32 +107,19 @@ export class SearchRepository {
   // ─── Keyword (FTS5) search — synchronous ──────────────────────────────────
 
   keywordSearch(opts: SearchOptions): SearchResult {
-    const { q, tag, domain, category_id, category, date_from, date_to, limit, offset } = opts;
+    const { q, domain, category_id, category, date_from, date_to, limit, offset } = opts;
     const hasQuery = typeof q === "string" && q.trim().length > 0;
 
     // ── Build bookmark filter conditions ──────────────────────────────────────
     const conditions: string[] = ["b.is_archived = 0", "b.is_trashed = 0"];
     const filterParams: (string | number)[] = [];
 
-    if (tag) {
-      conditions.push(
-        `b.id IN (SELECT bt.bookmark_id FROM bookmark_tags bt JOIN tags t ON t.id = bt.tag_id WHERE t.name = ? COLLATE NOCASE)`
-      );
-      filterParams.push(tag);
-    }
+    appendTagFilterCondition(conditions, filterParams, opts);
     if (domain) {
       conditions.push("b.domain = ?");
       filterParams.push(domain);
     }
-    if (category_id) {
-      conditions.push("b.category_id = ?");
-      filterParams.push(category_id);
-    } else if (category) {
-      conditions.push(
-        "b.category_id = (SELECT id FROM categories WHERE name = ? COLLATE NOCASE LIMIT 1)"
-      );
-      filterParams.push(category);
-    }
+    appendCategoryFilterCondition(conditions, filterParams, { category_id, category });
     if (date_from) {
       conditions.push("b.created_at >= ?");
       filterParams.push(date_from);
@@ -173,8 +161,9 @@ export class SearchRepository {
     }
 
     // ── FTS5 query ────────────────────────────────────────────────────────────
-    // FTS5 snippet() args: table, column_index (1=title), highlight start/end, ellipsis, num_tokens
-    // column weights: title=10, summary=5, tags=5, content=1 (via bm25() column weights)
+    // snippet() column -1 picks the column that best matches the query.
+    // bm25() takes one weight per column, including the unindexed bookmark_id:
+    // bookmark_id=0, title=10, summary=5, tags=5, content=1.
     const ftsQuery = sanitizeFtsQuery(q!);
     const searchOrderBy = buildBookmarkOrderBy(
       opts,
@@ -202,8 +191,8 @@ export class SearchRepository {
     const rows = this.db
       .query<FtsRow, (string | number)[]>(
         `SELECT b.*,
-                snippet(bookmarks_fts, 1, '[[HL]]', '[[/HL]]', '…', 16) AS snippet,
-                bm25(bookmarks_fts, 10, 5, 5, 1) AS rank
+                snippet(bookmarks_fts, -1, '[[HL]]', '[[/HL]]', '…', 16) AS snippet,
+                bm25(bookmarks_fts, 0, 10, 5, 5, 1) AS rank
          FROM bookmarks_fts fts
          JOIN bookmarks b ON b.id = fts.bookmark_id
          ${where}
@@ -457,20 +446,9 @@ export class SearchRepository {
     const conditions: string[] = ["b.is_archived = 0", "b.is_trashed = 0"];
     const params: (string | number)[] = [];
 
-    if (opts.tag) {
-      conditions.push(
-        `b.id IN (SELECT bt.bookmark_id FROM bookmark_tags bt JOIN tags t ON t.id = bt.tag_id WHERE t.name = ? COLLATE NOCASE)`
-      );
-      params.push(opts.tag);
-    }
+    appendTagFilterCondition(conditions, params, opts);
     if (opts.domain) { conditions.push("b.domain = ?"); params.push(opts.domain); }
-    if (opts.category_id) {
-      conditions.push("b.category_id = ?");
-      params.push(opts.category_id);
-    } else if (opts.category) {
-      conditions.push("b.category_id = (SELECT id FROM categories WHERE name = ? COLLATE NOCASE LIMIT 1)");
-      params.push(opts.category);
-    }
+    appendCategoryFilterCondition(conditions, params, opts);
     if (opts.date_from) { conditions.push("b.created_at >= ?"); params.push(opts.date_from); }
     if (opts.date_to)   { conditions.push("b.created_at <= ?"); params.push(normalizeDateUpperBound(opts.date_to)); }
     if (opts.read_later !== undefined) { conditions.push("b.read_later = ?"); params.push(opts.read_later); }

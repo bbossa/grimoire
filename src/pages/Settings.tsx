@@ -52,6 +52,7 @@ import {
   Globe,
 } from "lucide-react";
 import { generateBookmarkletUrl } from "@/lib/bookmarklet";
+import { PhoneShareSetup } from "@/components/PhoneShareSetup";
 import { toast } from "sonner";
 import {
   AlertDialog,
@@ -97,11 +98,12 @@ import type {
 import { Switch } from "@/components/ui/switch";
 import { isDemoMode } from "@/demo/enabled";
 import DemoSettings from "@/pages/DemoSettings";
+import { settingsKeys } from "@/lib/settings-keys";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
 type Provider = ApiAiProvider;
-type ApiKeyProvider = "anthropic" | "openrouter" | "openai_compatible" | "deepseek" | "cheaperinference";
+type ApiKeyProvider = "anthropic" | "openrouter" | "openai_compatible" | "deepseek" | "cheaperinference" | "litellm";
 
 interface ApiKeyProviderFormState {
   api_key: string;
@@ -118,6 +120,7 @@ interface AiFormState {
   openai_compatible: ApiKeyProviderFormState;
   deepseek: ApiKeyProviderFormState;
   cheaperinference: ApiKeyProviderFormState;
+  litellm: ApiKeyProviderFormState;
 }
 
 interface EmbeddingsFormState {
@@ -125,14 +128,6 @@ interface EmbeddingsFormState {
   model: string;
   openai_compatible: ApiKeyProviderFormState;
 }
-
-// ─── Query key ────────────────────────────────────────────────────────────────
-
-export const settingsKeys = {
-  all: ["settings"] as const,
-  diagnostics: ["settings", "diagnostics"] as const,
-  aiModels: (free: boolean) => ["settings", "ai-models", "openrouter", free] as const,
-} as const;
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -149,6 +144,23 @@ function isKeyRedacted(key: string) {
  */
 function stripModelTilde(model: string | undefined): string {
   return model ? model.replace(/^~+/, "") : "";
+}
+
+type CatalogModel = Awaited<ReturnType<typeof fetchAiModels>>[number];
+
+/** Model catalog entries as Combobox items, with the context window as a hint. */
+function catalogModelItems(models: CatalogModel[] | undefined) {
+  return (models ?? []).map((model) => ({
+    value: model.id,
+    label: model.name,
+    hint: model.context_length ? `${(model.context_length / 1000).toFixed(0)}k context` : undefined,
+  }));
+}
+
+/** The error message to show for a failed catalog fetch, or null. */
+function catalogError(query: { isError: boolean; error: unknown }): string | null {
+  if (!query.isError) return null;
+  return query.error instanceof Error ? query.error.message : "Failed to load models";
 }
 
 function secretProviderPatch(provider: ApiKeyProviderFormState) {
@@ -192,6 +204,11 @@ const apiKeyProviderMeta: Record<ApiKeyProvider, {
     baseUrlPlaceholder: "https://api.cheaperinference.com/v1",
     modelPlaceholder: "gpt-5.4-mini",
   },
+  litellm: {
+    apiKeyPlaceholder: "optional virtual key (sk-...)",
+    baseUrlPlaceholder: "http://localhost:4000",
+    modelPlaceholder: "gpt-4o-mini",
+  },
 };
 
 function defaultAiFormState(): AiFormState {
@@ -224,6 +241,7 @@ function defaultAiFormState(): AiFormState {
       base_url: "https://api.cheaperinference.com/v1",
       model: "gpt-5.4-mini",
     },
+    litellm: { api_key: "", base_url: "http://localhost:4000", model: "gpt-4o-mini" },
   };
 }
 
@@ -263,6 +281,7 @@ function aiFormStateFromSettings(settings: Partial<ApiSettings["ai"]> | undefine
     openai_compatible: mergeApiKeyProvider(defaults.openai_compatible, settings?.openai_compatible),
     deepseek: mergeApiKeyProvider(defaults.deepseek, settings?.deepseek),
     cheaperinference: mergeApiKeyProvider(defaults.cheaperinference, settings?.cheaperinference),
+    litellm: mergeApiKeyProvider(defaults.litellm, settings?.litellm),
   };
 }
 
@@ -709,15 +728,21 @@ const LocalSettings = () => {
     staleTime: 5 * 60_000,
   });
   const openRouterModelItems = useMemo(
-    () =>
-      (openRouterModelsQuery.data ?? []).map((model) => ({
-        value: model.id,
-        label: model.name,
-        hint: model.context_length
-          ? `${(model.context_length / 1000).toFixed(0)}k context`
-          : undefined,
-      })),
+    () => catalogModelItems(openRouterModelsQuery.data),
     [openRouterModelsQuery.data]
+  );
+
+  // ─── LiteLLM proxy model catalog ───────────────────────────────────────────
+  // Lists the chat models the saved proxy serves (fetched with its saved key).
+  const liteLLMModelsQuery = useQuery({
+    queryKey: settingsKeys.liteLLMModels,
+    queryFn: () => fetchAiModels("litellm", false),
+    enabled: ai.provider === "litellm",
+    staleTime: 5 * 60_000,
+  });
+  const liteLLMModelItems = useMemo(
+    () => catalogModelItems(liteLLMModelsQuery.data),
+    [liteLLMModelsQuery.data]
   );
 
   const buildAiSettingsPatch = () => {
@@ -739,6 +764,7 @@ const LocalSettings = () => {
         openai_compatible: secretProviderPatch(ai.openai_compatible),
         deepseek: secretProviderPatch(ai.deepseek),
         cheaperinference: secretProviderPatch(ai.cheaperinference),
+        litellm: secretProviderPatch(ai.litellm),
         embeddings: {
           provider: embeddings.provider,
           model: embeddings.model,
@@ -955,6 +981,31 @@ const LocalSettings = () => {
     );
   }
 
+  /** Model picker filled from a provider catalog; typing a model not in the list still works. */
+  function renderCatalogModelField(opts: {
+    value: string;
+    onValueChange: (model: string) => void;
+    items: ReturnType<typeof catalogModelItems>;
+    query: { isLoading: boolean; isError: boolean; error: unknown; refetch: () => unknown };
+    searchPlaceholder: string;
+  }) {
+    return (
+      <Combobox
+        value={opts.value}
+        onValueChange={opts.onValueChange}
+        items={opts.items}
+        ariaLabel="Model"
+        placeholder="Select a model…"
+        searchPlaceholder={opts.searchPlaceholder}
+        emptyText="No matching models"
+        allowCustom
+        loading={opts.query.isLoading}
+        error={catalogError(opts.query)}
+        onRetry={() => void opts.query.refetch()}
+      />
+    );
+  }
+
   function renderApiKeyProviderFields(provider: ApiKeyProvider) {
     return (
       <>
@@ -1063,6 +1114,7 @@ const LocalSettings = () => {
                       <SelectItem value="openai_compatible">OpenAI compatible</SelectItem>
                       <SelectItem value="deepseek">DeepSeek</SelectItem>
                       <SelectItem value="cheaperinference">Cheaper Inference</SelectItem>
+                      <SelectItem value="litellm">LiteLLM</SelectItem>
                       <SelectItem value="none">None</SelectItem>
                     </SelectContent>
                   </Select>
@@ -1121,27 +1173,14 @@ const LocalSettings = () => {
                     {renderApiKeyFields("openrouter")}
                     <div className="space-y-1.5">
                       <Label className="text-xs">Model</Label>
-                      <Combobox
-                        value={ai.openrouter.model}
-                        onValueChange={(model) =>
-                          updateAiApiKeyProvider("openrouter", { model: stripModelTilde(model) })
-                        }
-                        items={openRouterModelItems}
-                        ariaLabel="Model"
-                        placeholder="Select a model…"
-                        searchPlaceholder="Search OpenRouter models…"
-                        emptyText="No matching models"
-                        allowCustom
-                        loading={openRouterModelsQuery.isLoading}
-                        error={
-                          openRouterModelsQuery.isError
-                            ? openRouterModelsQuery.error instanceof Error
-                              ? openRouterModelsQuery.error.message
-                              : "Failed to load models"
-                            : null
-                        }
-                        onRetry={() => void openRouterModelsQuery.refetch()}
-                      />
+                      {renderCatalogModelField({
+                        value: ai.openrouter.model,
+                        onValueChange: (model) =>
+                          updateAiApiKeyProvider("openrouter", { model: stripModelTilde(model) }),
+                        items: openRouterModelItems,
+                        query: openRouterModelsQuery,
+                        searchPlaceholder: "Search OpenRouter models…",
+                      })}
                       <div className="flex items-center gap-2 pt-1">
                         <Checkbox
                           id="free-models-only"
@@ -1161,6 +1200,24 @@ const LocalSettings = () => {
                 {ai.provider === "openai_compatible" && renderApiKeyProviderFields("openai_compatible")}
                 {ai.provider === "deepseek" && renderApiKeyProviderFields("deepseek")}
                 {ai.provider === "cheaperinference" && renderApiKeyProviderFields("cheaperinference")}
+                {ai.provider === "litellm" && (
+                  <>
+                    {renderApiKeyFields("litellm")}
+                    <div className="space-y-1.5">
+                      <Label className="text-xs">Model</Label>
+                      {renderCatalogModelField({
+                        value: ai.litellm.model,
+                        onValueChange: (model) => updateAiApiKeyProvider("litellm", { model }),
+                        items: liteLLMModelItems,
+                        query: liteLLMModelsQuery,
+                        searchPlaceholder: "Search proxy models…",
+                      })}
+                      <p className="text-xs text-muted-foreground">
+                        Models served by the saved proxy. Save after changing the proxy URL or key to refresh the list.
+                      </p>
+                    </div>
+                  </>
+                )}
 
                 {ai.provider !== "none" && (
                   <div className="flex items-center gap-3">
@@ -1426,6 +1483,11 @@ const LocalSettings = () => {
 
             {/* Browser Integration */}
             <BrowserIntegration />
+
+            <div className="border-t" />
+
+            {/* Phone share setup */}
+            <PhoneShareSetup />
 
             <div className="border-t" />
 

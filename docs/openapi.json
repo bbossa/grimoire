@@ -262,10 +262,24 @@
             "name": "tag",
             "in": "query",
             "required": false,
-            "description": "Filter by tag name",
+            "description": "Filter by tag name. Repeat the parameter (tag=a&tag=b) to filter by several tags; see tag_match. Names match case-insensitively. At most 25 distinct tags.",
             "schema": {
               "type": "string",
-              "description": "Filter by tag name"
+              "description": "Filter by tag name. Repeat the parameter (tag=a&tag=b) to filter by several tags; see tag_match. Names match case-insensitively. At most 25 distinct tags."
+            }
+          },
+          {
+            "name": "tag_match",
+            "in": "query",
+            "required": false,
+            "description": "How repeated tag filters combine: all (default) requires every tag, any requires at least one",
+            "schema": {
+              "type": "string",
+              "description": "How repeated tag filters combine: all (default) requires every tag, any requires at least one",
+              "enum": [
+                "all",
+                "any"
+              ]
             }
           },
           {
@@ -282,20 +296,20 @@
             "name": "category_id",
             "in": "query",
             "required": false,
-            "description": "Filter by exact category ID; takes precedence over category",
+            "description": "Filter by category ID, including its subcategories; takes precedence over category",
             "schema": {
               "type": "string",
-              "description": "Filter by exact category ID; takes precedence over category"
+              "description": "Filter by category ID, including its subcategories; takes precedence over category"
             }
           },
           {
             "name": "category",
             "in": "query",
             "required": false,
-            "description": "Filter by category name",
+            "description": "Filter by category name, including its subcategories",
             "schema": {
               "type": "string",
-              "description": "Filter by category name"
+              "description": "Filter by category name, including its subcategories"
             }
           },
           {
@@ -485,6 +499,16 @@
                 }
               }
             }
+          },
+          "422": {
+            "description": "Invalid filter or sort parameter",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "x-grimoire-source-method": "GET"
@@ -669,10 +693,24 @@
             "name": "tag",
             "in": "query",
             "required": false,
-            "description": "Filter by tag name",
+            "description": "Filter by tag name. Repeat the parameter (tag=a&tag=b) to filter by several tags; see tag_match. Names match case-insensitively. At most 25 distinct tags.",
             "schema": {
               "type": "string",
-              "description": "Filter by tag name"
+              "description": "Filter by tag name. Repeat the parameter (tag=a&tag=b) to filter by several tags; see tag_match. Names match case-insensitively. At most 25 distinct tags."
+            }
+          },
+          {
+            "name": "tag_match",
+            "in": "query",
+            "required": false,
+            "description": "How repeated tag filters combine: all (default) requires every tag, any requires at least one",
+            "schema": {
+              "type": "string",
+              "description": "How repeated tag filters combine: all (default) requires every tag, any requires at least one",
+              "enum": [
+                "all",
+                "any"
+              ]
             }
           },
           {
@@ -689,20 +727,20 @@
             "name": "category_id",
             "in": "query",
             "required": false,
-            "description": "Filter by exact category ID; takes precedence over category",
+            "description": "Filter by category ID, including its subcategories; takes precedence over category",
             "schema": {
               "type": "string",
-              "description": "Filter by exact category ID; takes precedence over category"
+              "description": "Filter by category ID, including its subcategories; takes precedence over category"
             }
           },
           {
             "name": "category",
             "in": "query",
             "required": false,
-            "description": "Filter by category name",
+            "description": "Filter by category name, including its subcategories",
             "schema": {
               "type": "string",
-              "description": "Filter by category name"
+              "description": "Filter by category name, including its subcategories"
             }
           },
           {
@@ -1545,10 +1583,24 @@
             "name": "tag",
             "in": "query",
             "required": false,
-            "description": "Filter by tag name",
+            "description": "Filter by tag name. Repeat the parameter (tag=a&tag=b) to filter by several tags; see tag_match. Names match case-insensitively. At most 25 distinct tags.",
             "schema": {
               "type": "string",
-              "description": "Filter by tag name"
+              "description": "Filter by tag name. Repeat the parameter (tag=a&tag=b) to filter by several tags; see tag_match. Names match case-insensitively. At most 25 distinct tags."
+            }
+          },
+          {
+            "name": "tag_match",
+            "in": "query",
+            "required": false,
+            "description": "How repeated tag filters combine: all (default) requires every tag, any requires at least one",
+            "schema": {
+              "type": "string",
+              "description": "How repeated tag filters combine: all (default) requires every tag, any requires at least one",
+              "enum": [
+                "all",
+                "any"
+              ]
             }
           },
           {
@@ -1565,20 +1617,20 @@
             "name": "category_id",
             "in": "query",
             "required": false,
-            "description": "Filter by exact category ID; takes precedence over category",
+            "description": "Filter by category ID, including its subcategories; takes precedence over category",
             "schema": {
               "type": "string",
-              "description": "Filter by exact category ID; takes precedence over category"
+              "description": "Filter by category ID, including its subcategories; takes precedence over category"
             }
           },
           {
             "name": "category",
             "in": "query",
             "required": false,
-            "description": "Filter by category name",
+            "description": "Filter by category name, including its subcategories",
             "schema": {
               "type": "string",
-              "description": "Filter by category name"
+              "description": "Filter by category name, including its subcategories"
             }
           },
           {
@@ -2064,8 +2116,8 @@
         "tags": [
           "Tags"
         ],
-        "summary": "Rename a tag without changing bookmark associations.",
-        "description": "Duplicate target tag names are rejected with 409 rather than merged implicitly.",
+        "summary": "Rename a tag and/or edit its description without changing bookmark associations.",
+        "description": "Send name, description, or both. Duplicate target tag names are rejected with 409 rather than merged implicitly.",
         "operationId": "putTagsId",
         "parameters": [
           {
@@ -2083,14 +2135,14 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/TagRequest"
+                "$ref": "#/components/schemas/TagUpdateRequest"
               }
             }
           }
         },
         "responses": {
           "200": {
-            "description": "Renamed tag",
+            "description": "Updated tag",
             "content": {
               "application/json": {
                 "schema": {
@@ -2130,7 +2182,7 @@
             }
           },
           "422": {
-            "description": "Invalid tag name",
+            "description": "Invalid tag name or description",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -2816,8 +2868,8 @@
         "tags": [
           "Settings"
         ],
-        "summary": "List models available from an AI provider catalog (currently OpenRouter).",
-        "description": "The OpenRouter catalog endpoint is public and needs no API key. Pass free=true to list only models with zero prompt and completion pricing. The endpoint triggers outbound requests on behalf of the browser, so it requires the X-LittleImp-Frontend header that the app always sends; foreign web pages cannot set custom headers and are therefore blocked.",
+        "summary": "List models available from an AI provider catalog (OpenRouter or a LiteLLM proxy).",
+        "description": "The OpenRouter catalog endpoint is public and needs no API key. Pass free=true to list only models with zero prompt and completion pricing. For provider=litellm the configured LiteLLM proxy is asked for its chat models (/model/info, falling back to /v1/models) with the saved virtual key, and free is ignored. The endpoint triggers outbound requests on behalf of the browser, so it requires the X-LittleImp-Frontend header that the app always sends; foreign web pages cannot set custom headers and are therefore blocked.",
         "operationId": "getSettingsAiModels",
         "parameters": [
           {
@@ -2829,7 +2881,8 @@
               "type": "string",
               "description": "Provider to list models for",
               "enum": [
-                "openrouter"
+                "openrouter",
+                "litellm"
               ]
             }
           },
@@ -3762,10 +3815,24 @@
             "name": "tag",
             "in": "query",
             "required": false,
-            "description": "Filter by tag name",
+            "description": "Filter by tag name. Repeat the parameter (tag=a&tag=b) to filter by several tags; see tag_match. Names match case-insensitively. At most 25 distinct tags.",
             "schema": {
               "type": "string",
-              "description": "Filter by tag name"
+              "description": "Filter by tag name. Repeat the parameter (tag=a&tag=b) to filter by several tags; see tag_match. Names match case-insensitively. At most 25 distinct tags."
+            }
+          },
+          {
+            "name": "tag_match",
+            "in": "query",
+            "required": false,
+            "description": "How repeated tag filters combine: all (default) requires every tag, any requires at least one",
+            "schema": {
+              "type": "string",
+              "description": "How repeated tag filters combine: all (default) requires every tag, any requires at least one",
+              "enum": [
+                "all",
+                "any"
+              ]
             }
           },
           {
@@ -3782,20 +3849,20 @@
             "name": "category_id",
             "in": "query",
             "required": false,
-            "description": "Filter by exact category ID; takes precedence over category",
+            "description": "Filter by category ID, including its subcategories; takes precedence over category",
             "schema": {
               "type": "string",
-              "description": "Filter by exact category ID; takes precedence over category"
+              "description": "Filter by category ID, including its subcategories; takes precedence over category"
             }
           },
           {
             "name": "category",
             "in": "query",
             "required": false,
-            "description": "Filter by category name",
+            "description": "Filter by category name, including its subcategories",
             "schema": {
               "type": "string",
-              "description": "Filter by category name"
+              "description": "Filter by category name, including its subcategories"
             }
           },
           {
@@ -4038,6 +4105,16 @@
                 }
               }
             }
+          },
+          "500": {
+            "description": "Capture could not be persisted",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -4230,6 +4307,78 @@
           },
           "422": {
             "description": "Invalid token name",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "x-grimoire-source-method": "POST"
+      }
+    },
+    "/integrations/apple-shortcut": {
+      "post": {
+        "tags": [
+          "Integrations"
+        ],
+        "summary": "Generate a Share Sheet shortcut that saves pages to Grimoire.",
+        "description": "Creates a new managed integration token and embeds it in a `SendToGrimoire.shortcut` file that posts shared URLs to `POST /capture` on the given server. On macOS hosts the file is signed with `shortcuts sign --mode anyone`, which contacts Apple's signing service; elsewhere an unsigned file is returned and `X-Grimoire-Shortcut-Signed` is `false`. iOS and macOS only import signed shortcuts, so an unsigned file must be signed on a Mac first. The token is embedded in the file and never returned separately; revoke it from the integration token list.",
+        "operationId": "postIntegrationsAppleShortcut",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AppleShortcutRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Shortcut file attachment. The X-Grimoire-Shortcut-Signed header reports whether the file is signed.",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed JSON",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Request body is not application/json",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid server URL, token name, or category",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Signing was attempted on this host but Apple's signing service was unreachable; no token is kept",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -6690,6 +6839,12 @@
             "type": "string",
             "description": "Tag name"
           },
+          "description": {
+            "type": "string",
+            "description": "Optional tag description",
+            "maxLength": 500,
+            "nullable": true
+          },
           "created_at": {
             "type": "string",
             "description": "Creation timestamp",
@@ -6699,6 +6854,7 @@
         "required": [
           "id",
           "name",
+          "description",
           "created_at"
         ],
         "additionalProperties": false
@@ -6715,6 +6871,12 @@
             "type": "string",
             "description": "Tag name"
           },
+          "description": {
+            "type": "string",
+            "description": "Optional tag description",
+            "maxLength": 500,
+            "nullable": true
+          },
           "created_at": {
             "type": "string",
             "description": "Creation timestamp",
@@ -6729,6 +6891,7 @@
         "required": [
           "id",
           "name",
+          "description",
           "created_at",
           "bookmark_count"
         ],
@@ -6741,11 +6904,35 @@
             "type": "string",
             "description": "Tag name, normalized to lowercase",
             "maxLength": 50
+          },
+          "description": {
+            "type": "string",
+            "description": "Optional tag description; blank or null stores no description",
+            "maxLength": 500,
+            "nullable": true
           }
         },
         "required": [
           "name"
         ],
+        "additionalProperties": false
+      },
+      "TagUpdateRequest": {
+        "type": "object",
+        "description": "At least one of name or description is required",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "New tag name, normalized to lowercase",
+            "maxLength": 50
+          },
+          "description": {
+            "type": "string",
+            "description": "Tag description; blank or null clears it, omitted leaves it unchanged",
+            "maxLength": 500,
+            "nullable": true
+          }
+        },
         "additionalProperties": false
       },
       "TagListResponse": {
@@ -8026,6 +8213,7 @@
               "openai_compatible",
               "deepseek",
               "cheaperinference",
+              "litellm",
               "none"
             ]
           },
@@ -8172,6 +8360,7 @@
                   "openai_compatible",
                   "deepseek",
                   "cheaperinference",
+                  "litellm",
                   "none"
                 ]
               },
@@ -8332,6 +8521,30 @@
                 ],
                 "additionalProperties": false
               },
+              "litellm": {
+                "type": "object",
+                "properties": {
+                  "api_key": {
+                    "type": "string",
+                    "description": "Redacted LiteLLM proxy virtual key. Empty string means unset"
+                  },
+                  "base_url": {
+                    "type": "string",
+                    "description": "LiteLLM proxy base URL",
+                    "format": "uri"
+                  },
+                  "model": {
+                    "type": "string",
+                    "description": "LiteLLM proxy model name"
+                  }
+                },
+                "required": [
+                  "api_key",
+                  "base_url",
+                  "model"
+                ],
+                "additionalProperties": false
+              },
               "embeddings": {
                 "type": "object",
                 "properties": {
@@ -8390,6 +8603,7 @@
               "openai_compatible",
               "deepseek",
               "cheaperinference",
+              "litellm",
               "embeddings"
             ],
             "additionalProperties": false
@@ -8531,6 +8745,7 @@
                   "openai_compatible",
                   "deepseek",
                   "cheaperinference",
+                  "litellm",
                   "none"
                 ]
               },
@@ -8654,6 +8869,25 @@
                   "model": {
                     "type": "string",
                     "description": "Cheaper Inference chat model"
+                  }
+                },
+                "additionalProperties": false
+              },
+              "litellm": {
+                "type": "object",
+                "properties": {
+                  "api_key": {
+                    "type": "string",
+                    "description": "LiteLLM proxy virtual key, empty string clears it"
+                  },
+                  "base_url": {
+                    "type": "string",
+                    "description": "LiteLLM proxy base URL",
+                    "format": "uri"
+                  },
+                  "model": {
+                    "type": "string",
+                    "description": "LiteLLM proxy model name"
                   }
                 },
                 "additionalProperties": false
@@ -8878,7 +9112,8 @@
             "type": "string",
             "description": "Provider the catalog was fetched from",
             "enum": [
-              "openrouter"
+              "openrouter",
+              "litellm"
             ]
           },
           "free": {
@@ -10469,6 +10704,32 @@
         },
         "required": [
           "data"
+        ],
+        "additionalProperties": false
+      },
+      "AppleShortcutRequest": {
+        "type": "object",
+        "description": "Request to generate a Share Sheet shortcut for Apple Shortcuts",
+        "properties": {
+          "server_url": {
+            "type": "string",
+            "description": "Origin of the Grimoire server as reachable from the device that runs the shortcut",
+            "format": "uri",
+            "maxLength": 2000
+          },
+          "name": {
+            "type": "string",
+            "description": "Name for the integration token created for this shortcut",
+            "maxLength": 120
+          },
+          "category": {
+            "type": "string",
+            "description": "Optional root category name new bookmarks are filed under",
+            "maxLength": 100
+          }
+        },
+        "required": [
+          "server_url"
         ],
         "additionalProperties": false
       },

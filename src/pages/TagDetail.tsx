@@ -2,18 +2,8 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { format } from "date-fns";
-import {
-  ArrowLeft,
-  Calendar,
-  ExternalLink,
-  Globe,
-  Hash,
-  Loader2,
-  Pencil,
-  Search,
-  Tags as TagsIcon,
-} from "lucide-react";
-import { listBookmarks, listTags, renameTag, type ApiBookmark, type ApiTag } from "@/lib/api";
+import { ArrowLeft, Calendar, ExternalLink, Hash, Loader2, Pencil, Search, Tags as TagsIcon } from "lucide-react";
+import { listBookmarks, listTags, updateTag, type ApiBookmark, type ApiTag } from "@/lib/api";
 import { bookmarkKeys } from "@/hooks/use-bookmarks";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -23,6 +13,7 @@ import { toast } from "@/hooks/use-toast";
 import { applyRenamedTagToCache } from "@/lib/tag-cache";
 import { isDemoMode } from "@/demo/enabled";
 import { DemoInstallPrompt } from "@/components/DemoInstallPrompt";
+import { BookmarkFavicon } from "@/components/BookmarkFavicon";
 
 const PAGE_SIZE = 20;
 
@@ -56,22 +47,10 @@ function TagBookmarkRow({
   currentTag: string;
 }) {
   const displayTitle = bookmark.title ?? bookmark.url;
-  const favicon = bookmark.favicon_url;
 
   return (
     <article className="group flex min-w-0 items-center gap-3 rounded-lg border bg-card px-4 py-3 transition-[border-color,box-shadow] duration-150 ease-out hover:border-primary/30 hover:shadow-sm">
-      {favicon ? (
-        <img
-          src={favicon}
-          alt=""
-          className="h-4 w-4 shrink-0 rounded-sm"
-          onError={(event) => {
-            (event.target as HTMLImageElement).style.display = "none";
-          }}
-        />
-      ) : (
-        <Globe className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-      )}
+      <BookmarkFavicon faviconUrl={bookmark.favicon_url} domain={bookmark.domain} className="h-4 w-4 shrink-0 rounded-sm" />
 
       <div className="min-w-0 flex-1">
         <h2 className="truncate text-sm font-medium">{displayTitle}</h2>
@@ -192,8 +171,8 @@ const TagDetail = () => {
   }
 
   const renameMutation = useMutation({
-    mutationFn: async ({ id, name }: { id: string; name: string }) => {
-      const response = await renameTag(id, name);
+    mutationFn: async ({ id, name, description }: { id: string; name: string; description: string | null }) => {
+      const response = await updateTag(id, { name, description });
       return response.data;
     },
     onSuccess: (response) => {
@@ -201,11 +180,11 @@ const TagDetail = () => {
       invalidateTagAffectedQueries();
       setRenameOpen(false);
       setRenameError(null);
-      toast({ title: "Tag renamed", description: `#${response.name}` });
+      toast({ title: "Tag updated", description: `#${response.name}` });
       navigate(`/tags/${encodeURIComponent(response.name)}`, { replace: true });
     },
     onError: (error: Error) => {
-      setRenameError(error.message || "Tag could not be renamed.");
+      setRenameError(error.message || "Tag could not be updated.");
     },
   });
 
@@ -265,7 +244,9 @@ const TagDetail = () => {
                 <Hash className="h-5 w-5 shrink-0 text-primary" aria-hidden="true" />
                 <h1 className="min-w-0 flex-1 truncate text-lg font-semibold">#{tag.name}</h1>
               </div>
-              <p className="mt-1 text-sm text-muted-foreground">Tag detail and scoped bookmark results</p>
+              <p className="mt-1 line-clamp-2 text-sm text-muted-foreground" title={tag.description ?? undefined}>
+                {tag.description || "Tag detail and scoped bookmark results"}
+              </p>
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-2 sm:ml-auto">
@@ -292,16 +273,24 @@ const TagDetail = () => {
                 setRenameError(null);
                 setRenameOpen(true);
               }}
-              aria-label={`Rename #${tag.name} tag`}
+              aria-label={`Edit #${tag.name} tag`}
             >
               <Pencil className="h-4 w-4" />
-              Rename
+              Edit
             </Button>
           </div>
         </div>
       </header>
 
       <main className="mx-auto max-w-5xl px-6 py-6">
+        {tag.description && (
+          <p
+            className="mb-4 whitespace-pre-wrap break-words rounded-lg border bg-card px-4 py-3 text-sm text-muted-foreground"
+            data-testid="tag-description-full"
+          >
+            {tag.description}
+          </p>
+        )}
         <section className="grid gap-3 sm:grid-cols-3">
           <div className="rounded-lg border bg-card px-4 py-3">
             <div className="flex items-center gap-2 text-xs text-muted-foreground">
@@ -392,17 +381,17 @@ const TagDetail = () => {
           setRenameOpen(open);
           if (!open) setRenameError(null);
         }}
-        onSubmit={(name) => {
+        onSubmit={({ name, description }) => {
           if (!tag) return;
           setRenameError(null);
-          renameMutation.mutate({ id: tag.id, name });
+          renameMutation.mutate({ id: tag.id, name, description });
         }}
       />
 
       <DemoInstallPrompt
         open={demoPromptOpen}
         onOpenChange={setDemoPromptOpen}
-        action="Rename tags"
+        action="Edit tags"
       />
     </div>
   );

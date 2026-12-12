@@ -73,6 +73,7 @@ export type TagRecordDto = ApiDto<"TagRecord">;
 export type TagWithCountDto = ApiDto<"TagWithCount">;
 export type TagDto = TagRecordDto;
 export type TagRequestDto = ApiDto<"TagRequest">;
+export type TagUpdateRequestDto = ApiDto<"TagUpdateRequest">;
 export type TagListResponseDto = ApiDto<"TagListResponse">;
 export type TagResponseDto = ApiDto<"TagResponse">;
 export type DomainDto = ApiDto<"Domain">;
@@ -134,6 +135,7 @@ export type ExportBookmarkDto = ApiDto<"ExportBookmark">;
 
 export type IntegrationTokenRecordDto = ApiDto<"IntegrationTokenRecord">;
 export type IntegrationTokenCreateRequestDto = ApiDto<"IntegrationTokenCreateRequest">;
+export type AppleShortcutRequestDto = ApiDto<"AppleShortcutRequest">;
 export type IntegrationTokenCreateResultDto = ApiDto<"IntegrationTokenCreateResult">;
 export type IntegrationTokenCreateResponseDto = ApiDto<"IntegrationTokenCreateResponse">;
 export type IntegrationTokenListResponseDto = ApiDto<"IntegrationTokenListResponse">;
