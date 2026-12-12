@@ -141,6 +141,7 @@
     "vitest": "^4.1.12"
   },
   "overrides": {
+    "lodash": "^4.18.0",
     "postcss-selector-parser": "6.1.5",
     "@typescript-eslint/typescript-estree": {
       "minimatch": "^11.0.10"
