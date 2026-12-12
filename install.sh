@@ -5,7 +5,12 @@ set -euo pipefail
 
 APP_NAME="Grimoire"
 REPO="goniszewski/grimoire"
-VERSION="${LITTLEIMP_VERSION:-1.3.1}"
+VERSION="${LITTLEIMP_VERSION:-1.6.0}"
+# Pinned primary-key fingerprint of the Grimoire release signing key. The
+# installer imports the key published with each release into a throwaway
+# keyring and refuses any signature not made by this exact key.
+RELEASE_SIGNING_KEY_FINGERPRINT="${LITTLEIMP_RELEASE_SIGNING_KEY_FINGERPRINT:-DB04AD8F2F2CB7753F0DFA3FED72EFB58D928945}"
+RELEASE_KEY_NAME="grimoire-release-key.asc"
 RELEASE_BASE_URL="${LITTLEIMP_RELEASE_BASE_URL:-https://github.com/${REPO}/releases/download/v${VERSION}}"
 
 MODE_ARGS=()
@@ -29,12 +34,18 @@ usage() {
 Usage: install.sh [--upgrade]
 
 Downloads the ${APP_NAME} release archive for this platform, verifies the
-published checksum, verifies a detached signature when one is published, and
-runs the native installer from the verified archive.
+published checksum, verifies its detached signature against the pinned Grimoire
+release key, and runs the native installer from the verified archive. A release
+without a signature is refused.
 
 Environment:
   LITTLEIMP_VERSION            Release version (default: ${VERSION})
-  LITTLEIMP_RELEASE_BASE_URL   Base URL containing archive, .sha256, and optional .asc files
+  LITTLEIMP_RELEASE_BASE_URL   Base URL containing archive, .sha256, .asc, and grimoire-release-key.asc
+  LITTLEIMP_RELEASE_SIGNING_KEY_FINGERPRINT
+                               Override the pinned release signing key fingerprint (forks and tests)
+  LITTLEIMP_ALLOW_UNSIGNED_UPGRADE=1
+                               Emergency escape hatch: install with checksum verification only
+                               when no signature is published or gpg is unavailable
 EOF
 }
 
@@ -199,22 +210,58 @@ verify_checksum() {
   info "Checksum verified: ${archive_name}"
 }
 
-verify_signature_if_present() {
+allow_unsigned() {
+  case "$(printf '%s' "${LITTLEIMP_ALLOW_UNSIGNED_UPGRADE:-}" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')" in
+    1|true|yes) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+verify_signature() {
   local archive_name="$1"
   local archive_path="$2"
   local signature_path="$3"
+  local key_url="$4"
 
   if [[ ! -f "${signature_path}" ]]; then
-    warn "No detached signature found; checksum verified only."
-    return 0
+    if allow_unsigned; then
+      warn "No detached signature found; checksum verified only (LITTLEIMP_ALLOW_UNSIGNED_UPGRADE is set)."
+      return 0
+    fi
+    die "No detached signature (${archive_name}.asc) is published for this release. Refusing to run an unverified installer. Set LITTLEIMP_ALLOW_UNSIGNED_UPGRADE=1 to install with checksum verification only."
   fi
 
-  require_command gpg "A detached signature was published, but gpg is not installed. Install gpg and retry."
-  if ! gpg --verify "${signature_path}" "${archive_path}" >/dev/null 2>&1; then
+  if ! command -v gpg >/dev/null 2>&1; then
+    if allow_unsigned; then
+      warn "gpg is not installed; signature not verified, checksum verified only (LITTLEIMP_ALLOW_UNSIGNED_UPGRADE is set)."
+      return 0
+    fi
+    die "gpg is required to verify the release signature. Install gpg (macOS: brew install gnupg; Debian/Ubuntu: sudo apt install gnupg) and retry, or set LITTLEIMP_ALLOW_UNSIGNED_UPGRADE=1 to install with checksum verification only."
+  fi
+
+  # Verify against the published key in an isolated keyring, so the result does
+  # not depend on (or modify) the user's own GnuPG state.
+  local key_path="${WORK_DIR}/${RELEASE_KEY_NAME}"
+  local gnupg_home="${WORK_DIR}/gnupg"
+  download_required "${key_url}" "${key_path}" "${RELEASE_KEY_NAME}"
+  mkdir -m 700 "${gnupg_home}"
+  if ! GNUPGHOME="${gnupg_home}" gpg --batch --quiet --import "${key_path}" >/dev/null 2>&1; then
+    die "Could not import the release signing key. Refusing to run the installer."
+  fi
+
+  local status_output signer expected
+  if ! status_output="$(GNUPGHOME="${gnupg_home}" gpg --batch --status-fd 1 --verify "${signature_path}" "${archive_path}" 2>/dev/null)"; then
     die "Signature verification failed for ${archive_name}. Refusing to run the installer."
   fi
 
-  info "Signature verified: ${archive_name}.asc"
+  # VALIDSIG's last field is the fingerprint of the signer's primary key.
+  signer="$(printf '%s\n' "${status_output}" | awk '$1 == "[GNUPG:]" && $2 == "VALIDSIG" { print toupper($NF); exit }')"
+  expected="$(printf '%s' "${RELEASE_SIGNING_KEY_FINGERPRINT}" | tr -d '[:space:]' | tr 'a-f' 'A-F')"
+  if [[ -z "${signer}" || "${signer}" != "${expected}" ]]; then
+    die "Signature for ${archive_name} was not made by the pinned Grimoire release key (${expected}). Refusing to run the installer."
+  fi
+
+  info "Signature verified: ${archive_name}.asc (key ${expected})"
 }
 
 is_safe_archive_member() {
@@ -309,13 +356,14 @@ main() {
   require_command tar "tar is required to extract release artifacts."
   require_command bun "Bun is not installed. Install it with: curl -fsSL https://bun.sh/install | bash"
 
-  local platform archive_root archive_name archive_url checksum_url signature_url
+  local platform archive_root archive_name archive_url checksum_url signature_url key_url
   platform="$(detect_platform)"
   archive_root="little-imp-${VERSION}-${platform}"
   archive_name="$(release_archive_prefix)-${VERSION}-${platform}.tar.gz"
   archive_url="${RELEASE_BASE_URL%/}/${archive_name}"
   checksum_url="${archive_url}.sha256"
   signature_url="${archive_url}.asc"
+  key_url="${RELEASE_BASE_URL%/}/${RELEASE_KEY_NAME}"
 
   WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/little-imp-install.XXXXXX")"
   local archive_path="${WORK_DIR}/${archive_name}"
@@ -328,15 +376,16 @@ main() {
   verify_checksum "${archive_name}" "${archive_path}" "${checksum_path}"
 
   if download_optional_signature "${signature_url}" "${signature_path}"; then
-    verify_signature_if_present "${archive_name}" "${archive_path}" "${signature_path}"
+    verify_signature "${archive_name}" "${archive_path}" "${signature_path}" "${key_url}"
   else
-    verify_signature_if_present "${archive_name}" "${archive_path}" ""
+    verify_signature "${archive_name}" "${archive_path}" "" "${key_url}"
   fi
 
   extract_archive "${archive_path}" "${archive_root}" "${WORK_DIR}"
 
   info "Running native installer..."
-  bash "${EXTRACTED_ROOT}/daemon/install.sh" "${MODE_ARGS[@]}"
+  # ${arr[@]+...} keeps an empty array safe under `set -u` on macOS bash 3.2.
+  bash "${EXTRACTED_ROOT}/daemon/install.sh" ${MODE_ARGS[@]+"${MODE_ARGS[@]}"}
 }
 
 main "$@"

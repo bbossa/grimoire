@@ -4,6 +4,9 @@
 
 | Version | Supported |
 | --- | --- |
+| `1.6.0` | Yes |
+| `1.5.0` | Yes |
+| `1.4.0` | Yes |
 | `1.3.1` | Yes |
 | `1.3.0` | Yes |
 | `1.2.0` | Yes |
@@ -33,7 +36,7 @@ Please include:
 
 ## Security Boundary Summary
 
-Grimoire is local-first, single-user, and loopback-first for `1.3.1`.
+Grimoire is local-first, single-user, and loopback-first for `1.6.0`.
 
 - Native daemon default: `127.0.0.1:3210`.
 - Docker host port default: `127.0.0.1:3210:3210`.
@@ -62,6 +65,9 @@ explicit authentication, origin, secrets, and network-exposure controls.
 
 - Localhost-only native binding.
 - Loopback-only Docker port publishing.
+- Requests with an untrusted `Host` header are rejected (DNS rebinding
+  protection): only `localhost`, IP addresses, and hostnames from
+  `CORS_ORIGINS` or `ALLOWED_HOSTS` are accepted.
 - Unsafe browser requests are accepted only from default loopback origins or
   exact origins explicitly configured with `CORS_ORIGINS`.
 - Explicit non-loopback origins are intended only for authenticated reverse
@@ -100,6 +106,13 @@ other sites cannot frame the UI.
 - Safe backup names and daemon-local encrypted package path checks.
 - In-process guards that prevent concurrent destructive or expensive backup
   work.
+- Request-body caps enforced while reading the stream, so chunked bodies
+  (no `Content-Length`) and bodies larger than their declared
+  `Content-Length` are rejected with `413` just like oversized declared
+  bodies. Mutating routes cap at 256 KiB by default; backup, restore,
+  reprocess, integration-token, and other control routes cap at 64 KiB;
+  `/bookmarks` and `/bookmarks/:id` at 640 KiB (notes up to 100 000
+  characters); `/settings` at 512 KiB; and `/import` at 10 MiB.
 
 ### Data Protection
 
@@ -118,10 +131,17 @@ other sites cannot frame the UI.
 
 - The intended one-command installer verifies the published SHA-256 checksum
   before extraction.
-- Detached `.asc` signatures are verified when published or explicitly
-  provided.
-- The packaged `grimoire update install` flow verifies checksums, verifies
-  optional detached signatures, rejects unsafe archive layouts, runs the native
+- Detached `.asc` signatures are required. The one-command installer verifies
+  each archive's signature against the pinned Grimoire release key and refuses
+  to run the archive's installer when no signature is published or `gpg` is
+  not installed. Setting `LITTLEIMP_ALLOW_UNSIGNED_UPGRADE=1` is an explicit
+  opt-out that falls back to checksum verification only; the checksum comes
+  from the same host as the archive, so it does not protect against a tampered
+  release.
+- The packaged `grimoire update install` flow verifies checksums, requires a
+  detached signature by default (`--allow-unsigned` or
+  `LITTLEIMP_ALLOW_UNSIGNED_UPGRADE=1` opts out), rejects unsafe archive
+  layouts, runs the native
   installer in upgrade mode, and confirms `/health` reports the upgraded
   version. The legacy `littleimp` alias has the same behavior for native
   packaged installs; Homebrew-managed installs are upgraded with
@@ -131,6 +151,15 @@ other sites cannot frame the UI.
 
 Public one-command, published-artifact, and Homebrew validation must not be
 claimed while unauthenticated release URLs return `404`.
+
+## Dependency Audit Exceptions
+
+`npm run audit:production` runs the production dependency audits (root npm
+tree, root `bun.lock` tree, and the daemon) and fails on any advisory that is
+not listed in [`docs/security-audit-exceptions.json`](docs/security-audit-exceptions.json).
+Each exception must name an owner, an applicability note, and a review date;
+expired review dates fail the check. The same gate runs in CI (Quality Gates,
+`dependency-audit` job).
 
 ## Known Limitations
 
@@ -158,7 +187,8 @@ claimed while unauthenticated release URLs return `404`.
 3. Protect your OS account and avoid untrusted local processes.
 4. Use local LLM providers when you do not want content sent to external AI
    services.
-5. Verify release archives with checksums and signatures where available.
+5. Verify release archives with their checksums and signatures, and do not set
+   `LITTLEIMP_ALLOW_UNSIGNED_UPGRADE=1` unless you trust the download source.
 6. Keep backups and encrypted backup passwords separately.
 7. Review imported bookmarks before processing large imports.
 

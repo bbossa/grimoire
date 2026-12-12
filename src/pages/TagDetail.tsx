@@ -2,19 +2,9 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { format } from "date-fns";
-import {
-  ArrowLeft,
-  Calendar,
-  ExternalLink,
-  Globe,
-  Hash,
-  Loader2,
-  Pencil,
-  Search,
-  Tags as TagsIcon,
-} from "lucide-react";
+import { ArrowLeft, Calendar, ExternalLink, Hash, Loader2, Pencil, Search, Tags as TagsIcon } from "lucide-react";
 import { listBookmarks, listTags, updateTag, type ApiBookmark, type ApiTag } from "@/lib/api";
-import { bookmarkKeys } from "@/hooks/use-bookmarks";
+import { bookmarkKeys, replaceStoredLibraryTag } from "@/hooks/use-bookmarks";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { openBookmarkExternal } from "@/lib/bookmark-open";
@@ -23,6 +13,7 @@ import { toast } from "@/hooks/use-toast";
 import { applyRenamedTagToCache } from "@/lib/tag-cache";
 import { isDemoMode } from "@/demo/enabled";
 import { DemoInstallPrompt } from "@/components/DemoInstallPrompt";
+import { BookmarkFavicon } from "@/components/BookmarkFavicon";
 
 const PAGE_SIZE = 20;
 
@@ -56,22 +47,10 @@ function TagBookmarkRow({
   currentTag: string;
 }) {
   const displayTitle = bookmark.title ?? bookmark.url;
-  const favicon = bookmark.favicon_url;
 
   return (
     <article className="group flex min-w-0 items-center gap-3 rounded-lg border bg-card px-4 py-3 transition-[border-color,box-shadow] duration-150 ease-out hover:border-primary/30 hover:shadow-sm">
-      {favicon ? (
-        <img
-          src={favicon}
-          alt=""
-          className="h-4 w-4 shrink-0 rounded-sm"
-          onError={(event) => {
-            (event.target as HTMLImageElement).style.display = "none";
-          }}
-        />
-      ) : (
-        <Globe className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-      )}
+      <BookmarkFavicon faviconUrl={bookmark.favicon_url} domain={bookmark.domain} className="h-4 w-4 shrink-0 rounded-sm" />
 
       <div className="min-w-0 flex-1">
         <h2 className="truncate text-sm font-medium">{displayTitle}</h2>
@@ -189,14 +168,19 @@ const TagDetail = () => {
     queryClient.invalidateQueries({ queryKey: bookmarkKeys.archive });
     queryClient.invalidateQueries({ queryKey: bookmarkKeys.trash });
     queryClient.invalidateQueries({ queryKey: ["search"] });
+    // Sidebar tag list and counts, and any open bookmark detail showing the tag.
+    queryClient.invalidateQueries({ queryKey: [...bookmarkKeys.all, "aggregates"] });
+    queryClient.invalidateQueries({ queryKey: ["bookmark-detail"] });
   }
 
   const renameMutation = useMutation({
-    mutationFn: async ({ id, name, description }: { id: string; name: string; description: string | null }) => {
+    mutationFn: async ({ id, name, description }: { id: string; name: string; description: string | null; previousName?: string }) => {
       const response = await updateTag(id, { name, description });
       return response.data;
     },
-    onSuccess: (response) => {
+    onSuccess: (response, { previousName }) => {
+      // Keep a saved library tag filter pointing at the renamed tag.
+      if (previousName) replaceStoredLibraryTag(previousName, response.name);
       applyRenamedTagToCache(queryClient, response);
       invalidateTagAffectedQueries();
       setRenameOpen(false);
@@ -405,7 +389,7 @@ const TagDetail = () => {
         onSubmit={({ name, description }) => {
           if (!tag) return;
           setRenameError(null);
-          renameMutation.mutate({ id: tag.id, name, description });
+          renameMutation.mutate({ id: tag.id, name, description, previousName: tag.name });
         }}
       />
 

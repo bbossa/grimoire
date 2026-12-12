@@ -9,11 +9,11 @@ class Grimoire < Formula
   depends_on "bun"
 
   if OS.mac?
-    url "https://github.com/goniszewski/grimoire/releases/download/v1.3.1/grimoire-1.3.1-macos.tar.gz"
-    sha256 "2dabf322bec523b11972778e00fcf049435458861d0974e8350a78d8ae2640c5"
+    url "https://github.com/goniszewski/grimoire/releases/download/v1.6.0/grimoire-1.6.0-macos.tar.gz"
+    sha256 "151e60daf2197cefaad6c8345d5cb84c72b211af8eb754a5d921815eb5c85b57"
   elsif OS.linux?
-    url "https://github.com/goniszewski/grimoire/releases/download/v1.3.1/grimoire-1.3.1-linux.tar.gz"
-    sha256 "76fac3c35a88bf97f05a3cf8babfc360e6c0f471fce864607b502bed00b639d7"
+    url "https://github.com/goniszewski/grimoire/releases/download/v1.6.0/grimoire-1.6.0-linux.tar.gz"
+    sha256 "90d8eb82148ad8ebf7a4757bb72ff97b60d33ee482ec56380de00c4a19b3336a"
   end
 
   def install
@@ -47,6 +47,7 @@ class Grimoire < Formula
       export DATA_DIR="${DATA_DIR:-#{var}/little-imp}"
       export NODE_ENV="${NODE_ENV:-production}"
       export LOG_FORMAT="${LOG_FORMAT:-json}"
+      export LITTLEIMP_PACKAGE_MANAGER="homebrew"
       mkdir -p "${DATA_DIR}/logs"
       cd "#{opt_libexec}/daemon"
       exec "#{bun}" run "#{opt_libexec}/daemon/src/index.ts"

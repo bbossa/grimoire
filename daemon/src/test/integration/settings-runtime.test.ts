@@ -729,7 +729,7 @@ describe("settings-driven AI runtime configuration", () => {
     expect(request.headers.get("x-api-key")).toBe("anthropic-key");
     expect(request.headers.get("anthropic-version")).toBe("2023-06-01");
     expect(request.body.model).toBe("claude-sonnet-4-6");
-    expect(request.body.max_tokens).toBe(512);
+    expect(request.body.max_tokens).toBe(4096);
     expect(request.body.system).toBeString();
     expect(request.body.messages).toEqual([
       expect.objectContaining({
@@ -806,6 +806,20 @@ describe("settings-driven AI runtime configuration", () => {
         expectedOpenRouterTitle: null,
       },
       {
+        provider: "requesty",
+        patch: {
+          requesty: {
+            api_key: "requesty-key",
+            base_url: "https://router.requesty.ai/v1",
+            model: "openai/gpt-4o-mini",
+          },
+        },
+        expectedUrl: "https://router.requesty.ai/v1/chat/completions",
+        expectedAuth: "Bearer requesty-key",
+        expectedModel: "openai/gpt-4o-mini",
+        expectedOpenRouterTitle: null,
+      },
+      {
         provider: "litellm",
         patch: {
           litellm: {
@@ -869,7 +883,8 @@ describe("settings-driven AI runtime configuration", () => {
       expect(requests[0].headers.get("x-openrouter-title")).toBe(testCase.expectedOpenRouterTitle);
       expect(requests[0].body.model).toBe(testCase.expectedModel);
       expect(requests[0].body.messages).toEqual([{ role: "user", content: "ping" }]);
-      expect(requests[0].body.max_tokens).toBe(1);
+      expect(requests[0].body.max_tokens).toBe(16);
+      expect(requests[0].body.thinking).toEqual(testCase.provider === "deepseek" ? { type: "disabled" } : undefined);
     }
   });
 });
